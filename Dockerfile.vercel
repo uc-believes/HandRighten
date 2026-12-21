@@ -1,0 +1,47 @@
+FROM python:3.12-slim
+
+# System libraries required by OpenCV (including PaddleX opencv-contrib-python), PaddlePaddle, and PyMuPDF
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender1 \
+    libxcb1 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT=0 \
+    PADDLE_PDX_CACHE_HOME=/tmp/paddlex \
+    PADDLE_HOME=/tmp/paddle \
+    HF_HOME=/tmp/hf \
+    OCR_LOG_FILE="" \
+    PORT=80
+
+WORKDIR /app
+
+COPY pyproject.toml requirements.txt ./
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir \
+        "fastapi>=0.115.0" \
+        "uvicorn>=0.30.0" \
+        "python-multipart>=0.0.9" \
+        "pydantic>=2.0.0" \
+        "pymupdf>=1.24.0" \
+        "paddlepaddle>=2.6.0" \
+        "paddleocr>=2.7.3" \
+        "opencv-python-headless>=4.9.0" \
+        "Pillow>=10.0.0" \
+        "scikit-image>=0.22.0" \
+        "pyspellchecker>=0.8.1" \
+        "numpy>=1.24.0" \
+        "pyyaml>=6.0"
+
+COPY api/ ./api/
+COPY ocr_framework/ ./ocr_framework/
+COPY src/ ./src/
+COPY configs/ ./configs/
+
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-80}"]

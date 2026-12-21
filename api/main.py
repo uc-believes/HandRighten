@@ -8,8 +8,17 @@ available at ``/docs`` (Swagger UI) and ``/redoc`` (ReDoc).
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
+
+os.environ.setdefault("PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT", "0")
+if os.environ.get("VERCEL"):
+    # Serverless filesystem is read-only outside /tmp
+    os.environ.setdefault("PADDLE_PDX_CACHE_HOME", "/tmp/paddlex")
+    os.environ.setdefault("PADDLE_HOME", "/tmp/paddle")
+    os.environ.setdefault("HF_HOME", "/tmp/hf")
+    os.environ.setdefault("OCR_LOG_FILE", "")
 
 try:
     from fastapi import FastAPI

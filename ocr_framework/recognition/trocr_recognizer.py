@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 try:
-    from transformers import TrOCRProcessor, TrOCRForCausalLM
+    import torch
+    from transformers import (
+        AutoImageProcessor,
+        RobertaTokenizer,
+        TrOCRProcessor,
+        VisionEncoderDecoderModel,
+    )
     TROCR_AVAILABLE = True
 except ImportError:
     TROCR_AVAILABLE = False
@@ -17,6 +23,7 @@ from ocr_framework.models.bbox import BoundingBox, Point, Polygon
 from ocr_framework.models.image import ImagePayload
 from ocr_framework.models.ocr_result import DetectionRegion, OCRLine
 from ocr_framework.recognition.base import TextRecognizer
+from ocr_framework.utils.gpu import resolve_use_gpu
 
 if TYPE_CHECKING:
     from ocr_framework.pipeline.context import PipelineContext
@@ -56,14 +63,14 @@ class TrOCRRecognizer(TextRecognizer):
         self._model_name = model_name
         self._use_gpu = use_gpu
         self._processor: TrOCRProcessor | None = None
-        self._model: TrOCRForCausalLM | None = None
+        self._model: VisionEncoderDecoderModel | None = None
 
     @property
     def name(self) -> str:
         """Return the recognizer identifier."""
         return "trocr_recognizer"
 
-    def _get_model(self) -> tuple[TrOCRProcessor, TrOCRForCausalLM]:
+    def _get_model(self) -> tuple[TrOCRProcessor, VisionEncoderDecoderModel]:
         """Lazy-load the TrOCR model and processor.
 
         Returns:
@@ -74,13 +81,43 @@ class TrOCRRecognizer(TextRecognizer):
         """
         if self._processor is None or self._model is None:
             try:
-                device = "cuda" if self._use_gpu else "cpu"
-                self._processor = TrOCRProcessor.from_pretrained(self._model_name)
-                self._model = TrOCRForCausalLM.from_pretrained(self._model_name).to(device)
+                device = "cuda" if resolve_use_gpu(self._use_gpu) else "cpu"
+                try:
+                    self._processor = TrOCRProcessor.from_pretrained(self._model_name)
+                except Exception:
+                    image_processor = AutoImageProcessor.from_pretrained(self._model_name)
+                    tokenizer = RobertaTokenizer.from_pretrained(self._model_name)
+                    self._processor = TrOCRProcessor(
+                        image_processor=image_processor,
+                        tokenizer=tokenizer,
+                    )
+                self._model = VisionEncoderDecoderModel.from_pretrained(self._model_name).to(device)
+                self._model.eval()
             except Exception as exc:
                 raise RecognitionError(f"Failed to load TrOCR model: {exc}") from exc
 
         return self._processor, self._model
+
+    @staticmethod
+    def _bbox_bounds(bbox: BoundingBox | Polygon) -> tuple[float, float, float, float]:
+        """Extract axis-aligned bounds (x_min, y_min, x_max, y_max) from a bbox."""
+        if hasattr(bbox, "x_min"):
+            return float(bbox.x_min), float(bbox.y_min), float(bbox.x_max), float(bbox.y_max)
+        xs = [p.x for p in bbox.points]
+        ys = [p.y for p in bbox.points]
+        return float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys))
+
+    def _generate_text(
+        self,
+        processor: TrOCRProcessor,
+        model: VisionEncoderDecoderModel,
+        pil_image: Any,
+    ) -> str:
+        """Run TrOCR generation on a single PIL image."""
+        pixel_values = processor(pil_image, return_tensors="pt").pixel_values.to(model.device)
+        with torch.no_grad():
+            generated_ids = model.generate(pixel_values, max_new_tokens=128)
+        return processor.batch_decode(generated_ids, skip_special_tokens=True)[0].strip()
 
     def recognize(
         self,
@@ -106,36 +143,60 @@ class TrOCRRecognizer(TextRecognizer):
 
             # Convert image to PIL format
             pil_image = self._convert_to_pil(image)
+            width, height = pil_image.size
 
-            # TrOCR processes the entire image at once (no region-based processing)
-            # For region-based processing, we would need to crop each region
-            # For now, we'll process the full image and return as a single line
-            # This is a limitation of the current TrOCR approach
+            if not regions:
+                text = self._generate_text(processor, model, pil_image)
+                if not text:
+                    return []
+                return [
+                    OCRLine(
+                        text=text,
+                        confidence=1.0,  # TrOCR doesn't provide calibrated confidence scores
+                        bbox=BoundingBox(
+                            x_min=0.0,
+                            y_min=0.0,
+                            x_max=float(image.width),
+                            y_max=float(image.height),
+                        ),
+                        engine_name=self.name,
+                        language=context.config.language,
+                    )
+                ]
 
-            # Generate text
-            generated_text = processor(
-                pil_image,
-                return_tensors="pt"
-            ).pixel_values.to(model.device)
-
-            generated_ids = model.generate(generated_text)
-            generated_text = processor.batch_decode(generated_ids, skip_special_tokens=True)[0]
-
-            # Create OCR line
-            line = OCRLine(
-                text=generated_text,
-                confidence=1.0,  # TrOCR doesn't provide confidence scores
-                bbox=BoundingBox(
-                    x_min=0.0,
-                    y_min=0.0,
-                    x_max=float(image.width),
-                    y_max=float(image.height),
-                ),
-                engine_name=self.name,
-                language=context.config.language,
+            sorted_regions = sorted(
+                regions,
+                key=lambda r: (self._bbox_bounds(r.bbox)[1], self._bbox_bounds(r.bbox)[0]),
             )
 
-            return [line]
+            lines: list[OCRLine] = []
+            for reg in sorted_regions:
+                x_min_raw, y_min_raw, x_max_raw, y_max_raw = self._bbox_bounds(reg.bbox)
+                box_h = max(1.0, y_max_raw - y_min_raw)
+                pad_x = max(6, int(box_h * 0.10))
+                pad_y = max(4, int(box_h * 0.08))
+                x_min = max(0, int(x_min_raw) - pad_x)
+                y_min = max(0, int(y_min_raw) - pad_y)
+                x_max = min(width, int(x_max_raw) + pad_x)
+                y_max = min(height, int(y_max_raw) + pad_y)
+
+                if x_max - x_min < 5 or y_max - y_min < 5:
+                    continue
+
+                crop = pil_image.crop((x_min, y_min, x_max, y_max))
+                text = self._generate_text(processor, model, crop)
+                if text:
+                    lines.append(
+                        OCRLine(
+                            text=text,
+                            confidence=1.0,  # TrOCR doesn't provide calibrated confidence scores
+                            bbox=reg.bbox,
+                            engine_name=self.name,
+                            language=context.config.language,
+                        )
+                    )
+
+            return lines
 
         except Exception as exc:
             raise RecognitionError(f"TrOCR recognition failed: {exc}") from exc

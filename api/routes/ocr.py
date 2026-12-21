@@ -7,9 +7,12 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from api.dependencies import get_pipeline
+from api.dependencies import get_pipeline, get_trocr_pipeline
 from api.schemas import OCRLineResponse, OCRResponse, PageResponse
 from ocr_framework.exceptions import OCRFrameworkError
+from ocr_framework.pipeline.components import PipelineComponents
+from ocr_framework.pipeline.runner import PipelineRunner
+from ocr_framework.preprocessing.composite import CompositePreprocessor
 
 router = APIRouter(tags=["OCR"])
 
@@ -21,6 +24,8 @@ async def run_ocr(
     file: UploadFile = File(..., description="Image file to process"),
     language: str = Form(default="en", description="OCR language code"),
     include_boxes: bool = Form(default=True, description="Include bounding boxes"),
+    mode: str = Form(default="general", description="OCR mode: 'general' or 'handwriting'"),
+    preprocess: bool = Form(default=True, description="Apply image preprocessing"),
 ) -> OCRResponse:
     """Run OCR on a single uploaded image.
 
@@ -36,8 +41,28 @@ async def run_ocr(
 
     from starlette.concurrency import run_in_threadpool
 
-    pipeline = get_pipeline()
-    pipeline.config.language = language
+    mode_key = (mode or "general").strip().lower()
+    if mode_key not in {"general", "handwriting"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid mode. Choose 'general' or 'handwriting'.",
+        )
+
+    base_pipeline = get_trocr_pipeline() if mode_key == "handwriting" else get_pipeline()
+    base_pipeline.config.language = language
+
+    if preprocess and mode_key != "handwriting":
+        pipeline = base_pipeline
+    else:
+        # Handwriting (TrOCR) and clean high-res lined paper work best without denoising/CLAHE
+        components = PipelineComponents(
+            loader=base_pipeline.components.loader,
+            preprocessor=CompositePreprocessor(steps=[]),
+            detector=base_pipeline.components.detector,
+            recognizer=base_pipeline.components.recognizer,
+            postprocessor=base_pipeline.components.postprocessor,
+        )
+        pipeline = PipelineRunner(config=base_pipeline.config, components=components)
 
     try:
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:

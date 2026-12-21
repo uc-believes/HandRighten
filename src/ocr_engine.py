@@ -38,11 +38,21 @@ class OCREngine:
         """
         self.lang = lang
         try:
-            self.model = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, use_gpu=use_gpu, show_log=False)
+            self.model = PaddleOCR(
+                use_angle_cls=use_angle_cls,
+                lang=lang,
+                use_gpu=use_gpu,
+                enable_mkldnn=False,
+                show_log=False,
+            )
         except (TypeError, ValueError):
-            v3_kwargs: dict[str, Any] = {"lang": lang}
-            if use_angle_cls:
-                v3_kwargs["use_textline_orientation"] = True
+            v3_kwargs: dict[str, Any] = {
+                "lang": lang,
+                "enable_mkldnn": False,
+                "use_doc_orientation_classify": False,
+                "use_doc_unwarping": False,
+                "use_textline_orientation": bool(use_angle_cls),
+            }
             if use_gpu:
                 v3_kwargs["device"] = "gpu"
             try:
@@ -66,9 +76,14 @@ class OCREngine:
 
         if isinstance(result[0], dict):
             res_dict = result[0]
-            texts = res_dict.get("rec_texts") or []
-            scores = res_dict.get("rec_scores") or []
-            polys = res_dict.get("rec_polys") or res_dict.get("dt_polys") or []
+            texts = res_dict.get("rec_texts")
+            scores = res_dict.get("rec_scores")
+            polys = res_dict.get("rec_polys")
+            if polys is None:
+                polys = res_dict.get("dt_polys")
+            texts = [] if texts is None else texts
+            scores = [] if scores is None else scores
+            polys = [] if polys is None else polys
             for i in range(len(texts)):
                 box = polys[i].tolist() if i < len(polys) and hasattr(polys[i], "tolist") else []
                 extracted.append({
@@ -84,7 +99,11 @@ class OCREngine:
                     "confidence": float(confidence),
                     "box": box,
                 })
-        return extracted
+
+        from postprocessing import group_lines_by_reading_order
+
+        rows = group_lines_by_reading_order(extracted)
+        return [item for row in rows for item in row]
 
     def run_and_join(self, img: np.ndarray, min_confidence: float = 0.5) -> str:
         """Convenience method: return plain concatenated text above a confidence threshold."""

@@ -43,11 +43,68 @@ def correct_spelling(text: str, lang: str = "en") -> str:
     return " ".join(corrected)
 
 
+def _box_metrics(item: dict) -> tuple[float, float, float] | None:
+    """Return (x_min, y_center, height) for an OCR result dict, or None if no valid box."""
+    box = item.get("box")
+    if not box:
+        return None
+    try:
+        xs = [float(p[0]) for p in box]
+        ys = [float(p[1]) for p in box]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not xs or not ys:
+        return None
+    y_min, y_max = min(ys), max(ys)
+    return min(xs), (y_min + y_max) / 2.0, max(1.0, y_max - y_min)
+
+
+def group_lines_by_reading_order(results: list[dict]) -> list[list[dict]]:
+    """Group OCR detections into horizontal rows sorted top-to-bottom, left-to-right."""
+    with_boxes: list[tuple[float, float, float, dict]] = []
+    without_boxes: list[dict] = []
+    for item in results:
+        metrics = _box_metrics(item)
+        if metrics is None:
+            without_boxes.append(item)
+        else:
+            x_min, y_center, height = metrics
+            with_boxes.append((x_min, y_center, height, item))
+
+    if not with_boxes:
+        return [[item] for item in without_boxes]
+
+    with_boxes.sort(key=lambda entry: (entry[1], entry[0]))
+
+    rows: list[list[tuple[float, float, float, dict]]] = []
+    for entry in with_boxes:
+        _, y_center, height, _ = entry
+        if not rows:
+            rows.append([entry])
+            continue
+        last_row = rows[-1]
+        row_y = sum(e[1] for e in last_row) / len(last_row)
+        row_h = sum(e[2] for e in last_row) / len(last_row)
+        if abs(y_center - row_y) <= 0.5 * max(height, row_h):
+            last_row.append(entry)
+        else:
+            rows.append([entry])
+
+    grouped: list[list[dict]] = []
+    for row in rows:
+        row.sort(key=lambda entry: entry[0])
+        grouped.append([entry[3] for entry in row])
+    for item in without_boxes:
+        grouped.append([item])
+    return grouped
+
+
 def clean_text(results: list[dict], min_confidence: float = 0.5, lang: str = "en",
                 spell_correct: bool = True) -> str:
-    """Full postprocessing pipeline: filter -> join -> (optional) spell correct."""
+    """Full postprocessing pipeline: filter -> sort/group lines -> join -> (optional) spell correct."""
     filtered = filter_low_confidence(results, min_confidence)
-    joined = "\n".join(r["text"] for r in filtered)
+    rows = group_lines_by_reading_order(filtered)
+    joined = "\n".join(" ".join(r["text"].strip() for r in row if r["text"].strip()) for row in rows)
     if spell_correct:
         joined = "\n".join(correct_spelling(line, lang) for line in joined.split("\n"))
     return joined

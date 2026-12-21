@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
+
+os.environ.setdefault("PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT", "0")
 
 import numpy as np
 
@@ -81,9 +84,13 @@ class PaddleRecognizer(TextRecognizer):
                         show_log=False,
                     )
                 except (TypeError, ValueError):
-                    v3_kwargs: dict[str, Any] = {"lang": self._lang, "enable_mkldnn": False}
-                    if self._use_angle_cls:
-                        v3_kwargs["use_textline_orientation"] = True
+                    v3_kwargs: dict[str, Any] = {
+                        "lang": self._lang,
+                        "enable_mkldnn": False,
+                        "use_doc_orientation_classify": False,
+                        "use_doc_unwarping": False,
+                        "use_textline_orientation": bool(self._use_angle_cls),
+                    }
                     if self._use_gpu:
                         v3_kwargs["device"] = "gpu"
                     try:
@@ -171,9 +178,14 @@ class PaddleRecognizer(TextRecognizer):
 
         if isinstance(result[0], dict):
             res_dict = result[0]
-            texts = res_dict.get("rec_texts") or []
-            scores = res_dict.get("rec_scores") or []
-            polys = res_dict.get("rec_polys") or res_dict.get("dt_polys") or []
+            texts = res_dict.get("rec_texts")
+            scores = res_dict.get("rec_scores")
+            polys = res_dict.get("rec_polys")
+            if polys is None:
+                polys = res_dict.get("dt_polys")
+            texts = [] if texts is None else texts
+            scores = [] if scores is None else scores
+            polys = [] if polys is None else polys
             for i in range(len(texts)):
                 box_points = polys[i] if i < len(polys) else []
                 points = tuple(Point(x=float(p[0]), y=float(p[1])) for p in box_points)
@@ -205,4 +217,44 @@ class PaddleRecognizer(TextRecognizer):
                 )
                 lines.append(line)
 
-        return lines
+        return self._sort_reading_order(lines)
+
+    @staticmethod
+    def _sort_reading_order(lines: list[OCRLine]) -> list[OCRLine]:
+        """Sort recognized lines top-to-bottom, left-to-right within rows."""
+        if len(lines) <= 1:
+            return lines
+
+        def _metrics(line: OCRLine) -> tuple[float, float, float]:
+            bbox = line.bbox
+            if hasattr(bbox, "x_min"):
+                y_min, y_max = float(bbox.y_min), float(bbox.y_max)
+                return float(bbox.x_min), (y_min + y_max) / 2.0, max(1.0, y_max - y_min)
+            if hasattr(bbox, "points") and bbox.points:
+                xs = [float(p.x) for p in bbox.points]
+                ys = [float(p.y) for p in bbox.points]
+                return min(xs), (min(ys) + max(ys)) / 2.0, max(1.0, max(ys) - min(ys))
+            return 0.0, 0.0, 1.0
+
+        entries = [(*_metrics(line), line) for line in lines]
+        entries.sort(key=lambda e: (e[1], e[0]))
+
+        rows: list[list[tuple[float, float, float, OCRLine]]] = []
+        for entry in entries:
+            _, y_center, height, _ = entry
+            if not rows:
+                rows.append([entry])
+                continue
+            last_row = rows[-1]
+            row_y = sum(e[1] for e in last_row) / len(last_row)
+            row_h = sum(e[2] for e in last_row) / len(last_row)
+            if abs(y_center - row_y) <= 0.5 * max(height, row_h):
+                last_row.append(entry)
+            else:
+                rows.append([entry])
+
+        ordered: list[OCRLine] = []
+        for row in rows:
+            row.sort(key=lambda e: e[0])
+            ordered.extend(e[3] for e in row)
+        return ordered

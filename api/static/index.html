@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HandRighten — Happy, Simple Text Extractor</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='16' fill='%23FFC83D' stroke='%23FF7A1A' stroke-width='4'/%3E%3Ccircle cx='26' cy='30' r='2.5' fill='%232D1E17'/%3E%3Ccircle cx='38' cy='30' r='2.5' fill='%232D1E17'/%3E%3Cpath d='M26 37q6 5 12 0' fill='none' stroke='%232D1E17' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=1" />
+</head>
+<body>
+  <!-- Soft floating sunny background accents -->
+  <div class="bg-orb orb-yellow" aria-hidden="true"></div>
+  <div class="bg-orb orb-orange" aria-hidden="true"></div>
+  <div class="bg-orb orb-coral" aria-hidden="true"></div>
+
+  <!-- Confetti sparkle container -->
+  <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Minimal Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="sun-badge" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="32" height="32" fill="none">
+            <g stroke="#FF7A1A" stroke-width="3" stroke-linecap="round">
+              <line x1="24" y1="3" x2="24" y2="8" />
+              <line x1="24" y1="40" x2="24" y2="45" />
+              <line x1="3" y1="24" x2="8" y2="24" />
+              <line x1="40" y1="24" x2="45" y2="24" />
+              <line x1="9.2" y1="9.2" x2="12.7" y2="12.7" />
+              <line x1="35.3" y1="35.3" x2="38.8" y2="38.8" />
+              <line x1="38.8" y1="9.2" x2="35.3" y2="12.7" />
+              <line x1="12.7" y1="35.3" x2="9.2" y2="38.8" />
+            </g>
+            <circle cx="24" cy="24" r="12" fill="#FFC83D" stroke="#F04E37" stroke-width="2.5" />
+            <circle cx="19.5" cy="22.5" r="1.7" fill="#2D1E17" />
+            <circle cx="28.5" cy="22.5" r="1.7" fill="#2D1E17" />
+            <circle cx="16.5" cy="25.8" r="1.8" fill="#F04E37" opacity="0.45" />
+            <circle cx="31.5" cy="25.8" r="1.8" fill="#F04E37" opacity="0.45" />
+            <path d="M19.5 27.5c1.8 2.6 7.2 2.6 9 0" stroke="#2D1E17" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </span>
+        <div>
+          <h1 class="brand-title">HandRighten</h1>
+          <p class="brand-sub">made it easy, drop a page, get a clean text</p>
+        </div>
+      </div>
+
+      <!-- Cute Music Widget -->
+      <div class="music-widget" id="musicWidget">
+        <button
+          type="button"
+          class="music-toggle"
+          id="musicToggleBtn"
+          aria-pressed="false"
+          aria-label="Toggle cozy background music"
+          title="Play cute background music"
+        >
+          <span class="eq-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span class="music-label" id="musicToggleLabel">Music</span>
+        </button>
+        <button
+          type="button"
+          class="music-menu-btn"
+          id="musicMenuBtn"
+          aria-expanded="false"
+          aria-controls="musicPopover"
+          aria-label="Choose melody and volume"
+          title="Change tune or volume"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+
+        <div class="music-popover hidden" id="musicPopover" role="dialog" aria-label="Music player options">
+          <div class="popover-title">Cozy Tunes</div>
+          <div class="track-list" id="trackList">
+            <button type="button" class="track-btn active" data-track="sunny">
+              <span class="track-dot dot-yellow"></span>
+              <span>Sunny Morning</span>
+            </button>
+            <button type="button" class="track-btn" data-track="citrus">
+              <span class="track-dot dot-orange"></span>
+              <span>Citrus Breeze</span>
+            </button>
+            <button type="button" class="track-btn" data-track="cozy">
+              <span class="track-dot dot-coral"></span>
+              <span>Cozy Desk</span>
+            </button>
+          </div>
+          <label class="volume-row" for="volumeSlider">
+            <span>Volume</span>
+            <input type="range" id="volumeSlider" min="0" max="100" value="35" />
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <!-- Compact Pill Controls -->
+    <section class="controls-bar" aria-label="OCR options">
+      <div class="segmented" role="radiogroup" aria-label="Recognition mode">
+        <button type="button" class="seg-btn active" data-mode="general" aria-checked="true" role="radio">
+          General
+        </button>
+        <button type="button" class="seg-btn" data-mode="handwriting" aria-checked="false" role="radio">
+          Handwriting
+        </button>
+      </div>
+
+      <label class="pill-select" for="langSelect">
+        <span class="pill-label">Lang</span>
+        <select id="langSelect" aria-label="OCR Language">
+          <option value="en" selected>English</option>
+          <option value="hi">Hindi</option>
+          <option value="ch">Chinese</option>
+          <option value="french">French</option>
+          <option value="german">German</option>
+          <option value="es">Spanish</option>
+          <option value="japan">Japanese</option>
+          <option value="korean">Korean</option>
+          <option value="ar">Arabic</option>
+          <option value="ru">Russian</option>
+        </select>
+      </label>
+
+      <label class="pill-check" id="preprocessWrap" for="preprocessToggle" title="Turn off for clean high-res lined paper photos">
+        <input type="checkbox" id="preprocessToggle" />
+        <span class="check-dot" aria-hidden="true"></span>
+        <span>Boost noisy photos</span>
+      </label>
+
+      <div class="status-pill" id="statusPill" title="Backend status">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Checking…</span>
+      </div>
+    </section>
+
+    <!-- Two-panel minimal workspace -->
+    <main class="workspace">
+      <!-- Upload Panel -->
+      <section class="card upload-card">
+        <div
+          class="dropzone"
+          id="dropzone"
+          tabindex="0"
+          role="button"
+          aria-label="Drop an image or PDF here, or press Enter to browse"
+        >
+          <input
+            type="file"
+            id="fileInput"
+            class="sr-only"
+            accept=".png,.jpg,.jpeg,.webp,.bmp,.tiff,.tif,.pdf"
+          />
+
+          <!-- Empty state -->
+          <div class="drop-empty" id="dropEmpty">
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 64 64" width="52" height="52" fill="none">
+                <rect x="8" y="14" width="48" height="38" rx="12" fill="#FFF1BF" stroke="#FF9F1C" stroke-width="3" />
+                <circle cx="24" cy="28" r="4.5" fill="#FF7A1A" />
+                <path d="M16 44l10-10a3 3 0 014.2 0l5.8 5.8 4-4a3 3 0 014.2 0L50 44" stroke="#F04E37" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+            <h2>Drop your file here</h2>
+            <p>Click to browse, or press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste</p>
+            <span class="format-tag">PNG · JPG · WEBP · TIFF · PDF</span>
+          </div>
+
+          <!-- Preview state -->
+          <div class="drop-preview hidden" id="dropPreview">
+            <img id="previewImg" alt="Uploaded file preview" class="preview-img hidden" />
+            <div class="pdf-badge hidden" id="pdfBadge">
+              <svg viewBox="0 0 48 48" width="44" height="44" fill="none" aria-hidden="true">
+                <path d="M12 6h17l9 9v27a4 4 0 01-4 4H12a4 4 0 01-4-4V10a4 4 0 014-4z" fill="#FFE8DE" stroke="#F04E37" stroke-width="2.5" />
+                <path d="M29 6v9h9" stroke="#F04E37" stroke-width="2.5" stroke-linejoin="round" />
+                <text x="24" y="34" text-anchor="middle" font-size="10" font-weight="800" fill="#E63946" font-family="Nunito, sans-serif">PDF</text>
+              </svg>
+              <span>Ready to read</span>
+            </div>
+            <button type="button" class="remove-btn" id="removeFileBtn" aria-label="Remove selected file" title="Remove file">
+              &times;
+            </button>
+          </div>
+        </div>
+
+        <div class="upload-footer">
+          <span class="file-meta" id="fileMeta">No file chosen yet</span>
+          <button type="button" class="extract-btn" id="extractBtn" disabled>
+            <span class="btn-spinner hidden" id="btnSpinner" aria-hidden="true"></span>
+            <span id="extractBtnText">Extract Text</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Result Panel -->
+      <section class="card result-card">
+        <div class="result-header">
+          <div class="result-title-group">
+            <h2>Extracted Text</h2>
+            <span class="mood-msg" id="moodMsg">Waiting for a sunny page…</span>
+          </div>
+          <div class="result-actions">
+            <button type="button" class="icon-btn" id="copyBtn" disabled title="Copy text">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="3"></rect>
+                <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
+              </svg>
+              <span>Copy</span>
+            </button>
+            <button type="button" class="icon-btn" id="downloadBtn" disabled title="Download as .txt">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>.txt</span>
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          id="resultText"
+          class="result-area"
+          placeholder="Your text will pop up right here — clean, editable, and ready to copy!"
+          spellcheck="true"
+        ></textarea>
+
+        <div class="result-stats hidden" id="resultStats">
+          <span class="stat-chip chip-yellow" id="statLines">0 lines</span>
+          <span class="stat-chip chip-orange" id="statConf">—</span>
+          <span class="stat-chip chip-coral" id="statTime">—</span>
+        </div>
+
+        <div class="error-banner hidden" id="errorBanner" role="alert"></div>
+      </section>
+    </main>
+
+    <footer class="tiny-footer">
+      <a href="/docs" target="_blank" rel="noopener">API docs</a>
+    </footer>
+  </div>
+
+  <!-- Cute Toast -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js?v=2"></script>
+</body>
+</html>

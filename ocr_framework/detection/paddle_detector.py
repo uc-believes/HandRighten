@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
+
+os.environ.setdefault("PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT", "0")
 
 import numpy as np
 
@@ -10,7 +13,15 @@ try:
     from paddleocr import PaddleOCR
     PADDLEOCR_AVAILABLE = True
 except ImportError:
+    PaddleOCR = None  # type: ignore[assignment]
     PADDLEOCR_AVAILABLE = False
+
+try:
+    from paddleocr import TextDetection
+    TEXT_DETECTION_AVAILABLE = True
+except ImportError:
+    TextDetection = None  # type: ignore[assignment]
+    TEXT_DETECTION_AVAILABLE = False
 
 from ocr_framework.detection.base import TextDetector
 from ocr_framework.exceptions import DetectionError
@@ -47,7 +58,7 @@ class PaddleDetector(TextDetector):
         Raises:
             ImportError: If PaddleOCR is not installed.
         """
-        if not PADDLEOCR_AVAILABLE:
+        if not PADDLEOCR_AVAILABLE and not TEXT_DETECTION_AVAILABLE:
             raise ImportError(
                 "PaddleOCR is not installed. Install it with: "
                 "pip install paddleocr paddlepaddle"
@@ -56,23 +67,42 @@ class PaddleDetector(TextDetector):
         self._lang = lang
         self._use_angle_cls = use_angle_cls
         self._use_gpu = resolve_use_gpu(use_gpu)
-        self._model: PaddleOCR | None = None
+        self._model: Any = None
+        self._uses_text_detection = False
 
     @property
     def name(self) -> str:
         """Return the detector identifier."""
         return "paddle_detector"
 
-    def _get_model(self) -> PaddleOCR:
-        """Lazy-load the PaddleOCR model.
+    def _get_model(self) -> Any:
+        """Lazy-load the PaddleOCR detection model.
+
+        Prefers PaddleOCR v3 ``TextDetection`` (detection-only, avoids
+        unnecessary orientation/unwarping/recognition models and keeps boxes
+        in the original image coordinate space). Falls back to ``PaddleOCR``
+        for v2 installations.
 
         Returns:
-            The initialized PaddleOCR instance.
+            The initialized detector instance.
         """
         if self._model is None:
+            if TEXT_DETECTION_AVAILABLE and TextDetection is not None:
+                det_key = f"paddle_det:{self._lang}:{self._use_gpu}"
+
+                def _create_det() -> Any:
+                    kwargs: dict[str, Any] = {"enable_mkldnn": False}
+                    if self._use_gpu:
+                        kwargs["device"] = "gpu"
+                    return TextDetection(**kwargs)
+
+                self._model = ModelCache.get_or_create(det_key, _create_det)
+                self._uses_text_detection = True
+                return self._model
+
             key = paddle_cache_key(self._lang, self._use_angle_cls, self._use_gpu)
 
-            def _create() -> PaddleOCR:
+            def _create() -> Any:
                 try:
                     return PaddleOCR(
                         use_angle_cls=self._use_angle_cls,
@@ -82,9 +112,13 @@ class PaddleDetector(TextDetector):
                         show_log=False,
                     )
                 except (TypeError, ValueError):
-                    v3_kwargs: dict[str, Any] = {"lang": self._lang, "enable_mkldnn": False}
-                    if self._use_angle_cls:
-                        v3_kwargs["use_textline_orientation"] = True
+                    v3_kwargs: dict[str, Any] = {
+                        "lang": self._lang,
+                        "enable_mkldnn": False,
+                        "use_doc_orientation_classify": False,
+                        "use_doc_unwarping": False,
+                        "use_textline_orientation": False,
+                    }
                     if self._use_gpu:
                         v3_kwargs["device"] = "gpu"
                     try:
@@ -93,6 +127,7 @@ class PaddleDetector(TextDetector):
                         return PaddleOCR(lang=self._lang)
 
             self._model = ModelCache.get_or_create(key, _create)
+            self._uses_text_detection = False
         return self._model
 
     def detect(
@@ -119,10 +154,13 @@ class PaddleDetector(TextDetector):
             img_array = self._prepare_image(image)
 
             # Run detection
-            try:
-                result = model.ocr(img_array, cls=True)
-            except TypeError:
-                result = model.ocr(img_array)
+            if self._uses_text_detection:
+                result = model.predict(img_array)
+            else:
+                try:
+                    result = model.ocr(img_array, cls=True)
+                except TypeError:
+                    result = model.ocr(img_array)
 
             # Extract detection regions
             regions = self._parse_detections(result)
@@ -165,7 +203,11 @@ class PaddleDetector(TextDetector):
 
         if isinstance(result[0], dict):
             res_dict = result[0]
-            polys = res_dict.get("dt_polys") or res_dict.get("rec_polys") or []
+            polys = res_dict.get("dt_polys")
+            if polys is None:
+                polys = res_dict.get("rec_polys")
+            if polys is None:
+                polys = []
             for box_points in polys:
                 points = tuple(Point(x=float(p[0]), y=float(p[1])) for p in box_points)
                 polygon = Polygon(points=points)

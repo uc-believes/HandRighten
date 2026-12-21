@@ -54,21 +54,20 @@ class DeskewStep:
             # Threshold for contour detection
             thresh = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1]
 
-            # Get coordinates of non-zero pixels
-            coords = np.column_stack(np.where(thresh > 0))
+            # Get coordinates of non-zero pixels in (x, y) order
+            coords = cv2.findNonZero(thresh)
 
             # Skip if not enough information
-            if len(coords) < 10:
+            if coords is None or len(coords) < 10:
                 return image
 
-            # Get minimum area rectangle
+            # Get minimum area rectangle angle and normalize to [-45, 45]
+            # (handles both OpenCV <4.5 [-90, 0) and 4.5+ (0, 90] conventions)
             angle = cv2.minAreaRect(coords)[-1]
-
-            # Normalize angle
-            if angle < -45:
-                angle = -(90 + angle)
-            else:
-                angle = -angle
+            if angle > 45:
+                angle -= 90
+            elif angle < -45:
+                angle += 90
 
             # Skip tiny corrections
             if abs(angle) < self._min_angle_threshold:

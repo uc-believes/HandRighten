@@ -26,15 +26,16 @@ def deskew(img: np.ndarray) -> np.ndarray:
     gray = cv2.bitwise_not(gray)
     thresh = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1]
 
-    coords = np.column_stack(np.where(thresh > 0))
-    if len(coords) < 10:
+    coords = cv2.findNonZero(thresh)
+    if coords is None or len(coords) < 10:
         return img  # not enough info to deskew safely
 
     angle = cv2.minAreaRect(coords)[-1]
-    if angle < -45:
-        angle = -(90 + angle)
-    else:
-        angle = -angle
+    # Normalize OpenCV angle (both pre-4.5 [-90, 0) and 4.5+ (0, 90]) to [-45, 45]
+    if angle > 45:
+        angle -= 90
+    elif angle < -45:
+        angle += 90
 
     # Skip tiny corrections that aren't worth the interpolation cost
     if abs(angle) < 0.5:

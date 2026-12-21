@@ -36,11 +36,12 @@ async def lifespan(app: "FastAPI"):
 
     setup_logging()
     yield
-    # Shutdown: clear cached pipeline and model cache
+    # Shutdown: clear cached pipelines and model cache
     try:
-        from api.dependencies import get_pipeline
+        from api.dependencies import get_pipeline, get_trocr_pipeline
 
         get_pipeline.cache_clear()
+        get_trocr_pipeline.cache_clear()
     except Exception:
         pass
     try:
@@ -69,9 +70,12 @@ def create_app() -> "FastAPI":
             "Install it with: pip install fastapi uvicorn python-multipart"
         )
 
+    from pathlib import Path
+
     from fastapi import FastAPI, HTTPException, Request
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import FileResponse, JSONResponse
+    from fastapi.staticfiles import StaticFiles
 
     from api.routes import batch as batch_routes
     from api.routes import health as health_routes
@@ -109,9 +113,26 @@ def create_app() -> "FastAPI":
         allow_headers=["*"],
     )
 
-    @app.get("/", tags=["Root"])
-    async def root() -> dict[str, str]:
-        """API root info endpoint."""
+    static_dir = Path(__file__).parent / "static"
+    if static_dir.is_dir():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def root():
+        """Serve the SunnyOCR web UI when available, else return API info."""
+        index_path = static_dir / "index.html"
+        if index_path.is_file():
+            return FileResponse(str(index_path))
+        return {
+            "name": "OCR Framework API",
+            "version": __version__,
+            "docs_url": "/docs",
+            "status": "operational",
+        }
+
+    @app.get("/api/info", tags=["Root"])
+    async def api_info() -> dict[str, str]:
+        """API info metadata endpoint."""
         return {
             "name": "OCR Framework API",
             "version": __version__,

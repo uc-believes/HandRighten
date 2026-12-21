@@ -1,27 +1,46 @@
-# Master OCR Framework
+# HandRighten
 
-> Production-ready, extensible multilingual OCR pipeline framework featuring PaddleOCR (v2 & v3 compatibility), Microsoft TrOCR, intelligent engine routing, adaptive preprocessing, and FastAPI web service.
+> **made it easy, drop a page, get a clean text**  
+> A friendly, no-login OCR web app & extensible Python framework powered by **PaddleOCR** and **Microsoft TrOCR** to turn images, PDFs, and handwritten pages into clean, editable text.
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Build Status](https://img.shields.io/badge/tests-184%20passed-brightgreen.svg)](#testing)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-handrighten.vercel.app-ff7a1a.svg)](https://handrighten.vercel.app)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-ffc83d.svg)](https://www.python.org/downloads/)
+[![Tests](https://img.shields.io/badge/tests-190%20passed%20%7C%2011%20skipped-2ab673.svg)](#testing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-f04e37.svg)](LICENSE)
+
+---
+
+## 🌐 Live Web App
+
+Try **HandRighten** right in your browser — no login, no sign-up required:
+
+- **App**: [https://handrighten.vercel.app](https://handrighten.vercel.app)
+- **API Docs (Swagger UI)**: [https://handrighten.vercel.app/docs](https://handrighten.vercel.app/docs)
+
+### Web UI Highlights
+- **Sunny, minimalistic UI**: warm cream, marigold yellow, tangerine orange, and coral-red design with zero clutter and zero authentication.
+- **Built-in cozy music player**: 3 gentle offline **Web Audio API** melodies (*Sunny Morning*, *Citrus Breeze*, *Cozy Desk*) with animated equalizer bars and a volume slider — no external audio files needed.
+- **Effortless uploads**: drag & drop, click to browse, or press `Ctrl`+`V` to paste an image directly from your clipboard (`PNG`, `JPG`, `WEBP`, `BMP`, `TIFF`, `PDF`).
+- **Simple controls**: **General** (PaddleOCR) / **Handwriting** (TrOCR) mode toggle, 10-language selector, optional *Boost noisy photos* preprocessing toggle (off by default for crisp lined-paper photos), and live backend health dot.
+- **Instant results**: editable output area, line/confidence/timing chips, one-click **Copy**, direct **`.txt`** download, and a playful confetti sparkle pop on completion.
 
 ---
 
 ## ✨ Features
 
-- **Multilingual & Multi-Engine OCR**: Supports PaddleOCR (printed text across 80+ languages) and Microsoft TrOCR (handwriting recognition).
-- **PaddleOCR v2 & v3 Compatibility**: Robust fallback handling for modern PaddleOCR v3.x and PaddleX pipelines.
-- **Punctuation-Preserving Spell Correction**: Automated spell-checking that safely preserves leading/trailing punctuation marks and formatting.
-- **Intelligent Engine Routing**: Automatic engine selection and confidence-based fallback chains.
-- **Adaptive Preprocessing**: Denoising, deskewing, adaptive contrast enhancement (CLAHE), and automatic upscaling for low-resolution images.
-- **Image Quality Analysis**: Blur, brightness, contrast, noise, and resolution estimation.
-- **Document Intelligence**: Handwriting detection, language detection, and document classification.
-- **Batch Processing**: Multithreaded directory processing with progress tracking.
-- **PDF & Image Support**: Supports Multi-page PDF, TIFF, PNG, JPG, BMP formats.
-- **Export Formats**: Export extracted text and bounding boxes to TXT, JSON, DOCX, and Searchable PDF.
-- **FastAPI REST API**: High-performance API with interactive OpenAPI / Swagger UI documentation.
-- **CLI & Quick Script**: Typer-based CLI for production workflows + standalone `main.py` for instant execution.
+- **Multilingual & Multi-Engine OCR**: PaddleOCR (printed & cursive text across 80+ languages) + Microsoft TrOCR (transformer-based handwriting recognition).
+- **PaddleOCR v2 & v3 Compatibility**:
+  - Uses detection-only `TextDetection` on PaddleOCR v3 inside `PaddleDetector` to avoid loading unnecessary orientation/unwarping/recognition models and prevent `UVDoc` coordinate drift.
+  - Disables `use_doc_orientation_classify` and `use_doc_unwarping` in `PaddleOCR` v3 fallbacks.
+  - Sets `PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT=0` and `enable_mkldnn=False` to prevent oneDNN/PIR `NotImplementedError` crashes on CPU.
+  - Guards `dt_polys` / `rec_polys` against NumPy array truthiness errors.
+- **Region-Aware TrOCR Recognition**: `TrOCRRecognizer` uses `VisionEncoderDecoderModel`, GPU auto-resolution (`resolve_use_gpu`), `torch.no_grad()`, `max_new_tokens=128`, proportional crop padding, and crops each detected line in reading order.
+- **Reading-Order Sorting & Line Grouping**: `group_lines_by_reading_order()` in `src/postprocessing.py` (and matching sorting in `src/ocr_engine.py` and `PaddleRecognizer`) outputs lines cleanly top-to-bottom and merges same-row segments left-to-right.
+- **Fixed OpenCV 4.5+ Deskewing**: `deskew()` and `DeskewStep` use `cv2.findNonZero` and normalize `minAreaRect` angles into `[-45, 45]`, preventing upright images from rotating `-90°` sideways.
+- **Punctuation-Preserving Spell Correction**: safe spell-checking that keeps leading/trailing punctuation intact.
+- **Intelligent Engine Routing & Quality Analysis**: blur/brightness/contrast/noise estimation, handwriting/language detection, and confidence-based fallback chains.
+- **Batch Processing & Multi-Format Export**: multithreaded directory processing with TXT, JSON, DOCX, and Searchable PDF exporters.
+- **FastAPI REST API + Containerized Vercel Deploy**: serves both the **HandRighten** UI and REST endpoints from a single app (`Dockerfile.vercel` + `vercel.json`).
 
 ---
 
@@ -29,41 +48,67 @@
 
 ### 1. Installation
 
-Clone your repository and install dependencies:
-
 ```bash
-git clone https://github.com/uc-coding5782/Master-OCR-Framework.git
-cd Master-OCR-Framework
+git clone https://github.com/uc-believes/HandRighten.git
+cd HandRighten
 
-# Install core framework
+# Install core framework + API dependencies
 pip install -e .
 
-# Install PaddleOCR dependencies
+# Optional: install PaddleOCR stack (if installing from extras)
 pip install -e ".[paddle]"
 
 # Install dev & test dependencies
 pip install -e ".[dev]"
 ```
 
-### 2. Standalone Script Usage (`main.py`)
+For local **Handwriting (TrOCR)** mode, also install PyTorch and Transformers:
 
-Run high-accuracy OCR directly on any image:
+```bash
+pip install torch transformers
+```
+
+### 2. Run the HandRighten Web App Locally
+
+```bash
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+- **Web UI**: `http://127.0.0.1:8000`
+- **Swagger UI**: `http://127.0.0.1:8000/docs`
+- **ReDoc**: `http://127.0.0.1:8000/redoc`
+
+### 3. Handwriting Script (`test_handwriting_trocr.py`)
+
+PaddleOCR line detection (`TextDetection`) paired with Microsoft TrOCR (`microsoft/trocr-base-handwritten`):
+
+```bash
+python test_handwriting_trocr.py --image path/to/handwritten.jpg
+
+# With CUDA GPU acceleration if available
+python test_handwriting_trocr.py --image path/to/handwritten.jpg --gpu
+```
+
+### 4. Standalone Script (`main.py`)
 
 ```bash
 # Basic English OCR
 python main.py --image document.png
 
-# Specify language (e.g., hindi, french, german, spanish, japanese, korean, chinese)
+# Skip preprocessing (recommended for clean high-res or lined-paper images)
+python main.py --image page.jpg --lang en --no-preprocess
+
+# Specify language (en, hindi, chinese, french, german, spanish, japanese, korean, arabic, russian)
 python main.py --image sample.jpg --lang hindi
 
 # List all supported language shortcuts
 python main.py --list-langs
 
-# Save output to text file with custom confidence threshold
+# Save output to a file with custom confidence threshold
 python main.py --image scan.jpg --min-confidence 0.65 --output result.txt
 ```
 
-### 3. CLI Usage
+### 5. CLI Usage
 
 ```bash
 # Single file OCR
@@ -79,7 +124,7 @@ ocr batch ./scans --output-dir ./results --workers 8
 ocr serve --port 8000
 ```
 
-### 4. Python API Usage
+### 6. Python API Usage
 
 ```python
 from ocr_framework import create_paddle_pipeline
@@ -96,49 +141,82 @@ for page in result.pages:
         print(f"[{line.confidence:.2f}] {line.text}")
 ```
 
-### 5. REST API Usage
-
-Start the FastAPI server:
-```bash
-python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
-```
-- **Swagger UI**: `http://localhost:8000/docs`
-- **ReDoc**: `http://localhost:8000/redoc`
+### 7. REST API Examples
 
 ```bash
-# Perform OCR via REST API
-curl -X POST "http://localhost:8000/ocr/image" \
+# General OCR (PaddleOCR)
+curl -X POST "http://127.0.0.1:8000/ocr/image" \
   -F "file=@document.png" \
+  -F "language=en" \
+  -F "mode=general" \
+  -F "preprocess=false"
+
+# Handwriting OCR (TrOCR, when torch & transformers are installed)
+curl -X POST "http://127.0.0.1:8000/ocr/image" \
+  -F "file=@handwritten.jpg" \
+  -F "language=en" \
+  -F "mode=handwriting"
+
+# Multi-page PDF / TIFF OCR
+curl -X POST "http://127.0.0.1:8000/ocr/pdf" \
+  -F "file=@document.pdf" \
   -F "language=en"
 ```
 
 ---
 
-## 🏗️ Architecture & Project Layout
+## ☁️ Deployment (Vercel)
+
+HandRighten deploys directly to Vercel from GitHub via:
+- **`Dockerfile.vercel`**: installs Debian system libraries required by OpenCV/Paddle (`libxcb1`, `libgl1`, `libglib2.0-0`, `libsm6`, `libxext6`, `libxrender1`, `libgomp1`) and the Python OCR stack, serving `api.main:app` with `uvicorn` on `$PORT`.
+- **`pyproject.toml` & `vercel.json`**: sets `[tool.vercel]` entrypoint (`api.main:app`) and enables `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` for bundles above the standard 500 MB Python limit.
+- **Writable cache paths**: when `VERCEL` is set, model caches automatically use `/tmp/paddlex`, `/tmp/paddle`, and `/tmp/hf`, with file logging disabled.
+
+**Hosting notes (Vercel Hobby plan)**:
+- Maximum request payload size is **4.5 MB** per upload.
+- Cold starts download PaddleOCR weights into `/tmp/paddlex` on first OCR request in a fresh instance (default function timeout is 300s).
+- `torch` + `transformers` (for the TrOCR **Handwriting** toggle) are omitted from the Vercel image to stay lean inside Hobby's 2 GB RAM; **General** mode (PaddleOCR v3) handles both printed text and cursive handwriting on Vercel, while TrOCR is available locally.
+
+---
+
+## 🏗️ Project Layout
 
 ```text
-Master-OCR-Framework/
-├── main.py                 # Standalone CLI entry point for fast OCR execution
-├── ocr_framework/          # Core framework package
-│   ├── config/             # YAML profile loader & Pydantic schemas
-│   ├── detection/          # Text detection (PaddleDetector)
-│   ├── recognition/        # Text recognition (Paddle, TrOCR)
-│   ├── preprocessing/      # Adaptive image preprocessing pipeline
-│   ├── postprocessing/     # Confidence filtering & spell correction
-│   ├── quality/            # Image quality analyzers (blur, noise, etc.)
-│   ├── intelligence/       # Handwriting/language detection
-│   ├── routing/            # Engine selector & fallback manager
-│   ├── pipeline/           # Pipeline builder & runner orchestration
-│   ├── batch/              # Multithreaded batch processing
-│   ├── loaders/            # Image and PDF document loaders
-│   ├── exporters/          # TXT, JSON, DOCX, Searchable PDF exporters
-│   └── models/             # Domain models (OCRLine, PageResult, BoundingBox)
-├── api/                    # FastAPI web service & endpoints
-├── cli/                    # Typer-based production CLI
-├── configs/                # Pre-configured YAML profiles (default, receipt, etc.)
-├── tests/                  # Unit and integration test suite
-├── pyproject.toml          # Project metadata, dependencies, build settings
-└── pyrightconfig.json      # IDE language server import paths
+HandRighten/
+├── api/                        # FastAPI web service & frontend
+│   ├── main.py                 # App entrypoint, static mount, /tmp cache setup
+│   ├── dependencies.py         # Cached PaddleOCR & TrOCR pipeline helpers
+│   ├── schemas.py              # Pydantic request/response models
+│   ├── routes/                 # /health, /version, /ocr/image, /ocr/pdf, /batch
+│   └── static/                 # HandRighten sunny web UI
+│       ├── index.html          # Minimal no-login interface + music widget
+│       ├── styles.css          # Warm yellow/orange/coral design system
+│       └── app.js              # Upload/paste, API calls, Web Audio synthesizer
+├── ocr_framework/              # Core modular OCR package
+│   ├── config/                 # YAML profile loader & schemas
+│   ├── detection/              # PaddleDetector (v3 TextDetection + v2 fallback)
+│   ├── recognition/            # PaddleRecognizer & TrOCRRecognizer
+│   ├── preprocessing/          # Upscale, denoise, fixed DeskewStep, contrast
+│   ├── postprocessing/         # Confidence filter & spell correction
+│   ├── quality/                # Image quality analyzers
+│   ├── intelligence/           # Handwriting/language detection
+│   ├── routing/                # Engine selector & fallback manager
+│   ├── pipeline/               # Pipeline builder & runner
+│   ├── batch/                  # Multithreaded batch processing
+│   ├── loaders/                # Image & PDF document loaders
+│   ├── exporters/              # TXT, JSON, DOCX, Searchable PDF exporters
+│   ├── utils/                  # GPU resolution & model caching
+│   └── models/                 # Domain models (OCRLine, PageResult, BoundingBox)
+├── src/                        # Standalone script modules (ocr_engine, preprocessing, postprocessing)
+├── cli/                        # Typer-based CLI
+├── configs/                    # YAML profiles (default, document, receipt, handwriting, batch)
+├── tests/                      # Unit & integration test suite
+├── main.py                     # Standalone OCR CLI script
+├── test_handwriting_trocr.py   # PaddleOCR detection + Microsoft TrOCR script
+├── Dockerfile.vercel           # Vercel container image configuration
+├── vercel.json                 # Vercel deployment configuration
+├── pyproject.toml              # Project metadata, dependencies & Vercel entrypoint
+└── requirements.txt            # Python dependency list
 ```
 
 ---
@@ -159,11 +237,13 @@ Pre-configured YAML profiles in `configs/`:
 
 ## 🧪 Testing
 
-Run unit and integration tests using `pytest`:
+Run the unit and integration test suite with `pytest`:
 
 ```bash
-python -m pytest
+python -m pytest -q
 ```
+
+Latest verified run: **`190 passed, 11 skipped`**.
 
 ---
 
